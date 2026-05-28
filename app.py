@@ -13,7 +13,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 @st.cache_data
 def fetch_poster(movie_id):
 
-    api_key = "46e518343615579495563da2d51c4318"
+    api_key = st.secrets["TMDB_API_KEY"]
 
     url = f"https://api.themoviedb.org/3/movie/{movie_id}?api_key={api_key}&language=en-US"
 
