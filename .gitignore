@@ -1,2 +1,12 @@
-venv
+venv/
+.idea/
+.streamlit/
+__pycache__/
+tools/__pycache__/
+
+fallback_test.py
+test.py
+tmdb_candidate_test.py
+tmdb_test.py
+
 similarity.pkl

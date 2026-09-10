@@ -1,192 +1,362 @@
+import html
 
 import streamlit as st
-import pickle
-import pandas as pd
-import requests
 
-from sklearn.feature_extraction.text import CountVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
+from langchain_core.messages import HumanMessage
+
+from graph import graph
 
 
-# ---------------- FETCH MOVIE POSTER ---------------- #
-
-@st.cache_data
-def fetch_poster(movie_id):
-
-    api_key = st.secrets["TMDB_API_KEY"]
-
-    url = f"https://api.themoviedb.org/3/movie/{movie_id}?api_key={api_key}&language=en-US"
-
-    try:
-
-        response = requests.get(url, timeout=10)
-
-        data = response.json()
-
-        poster_path = data.get('poster_path')
-
-        if poster_path:
-
-            return "https://image.tmdb.org/t/p/w500/" + poster_path
-
-        else:
-
-            return "https://dummyimage.com/300x450/cccccc/000000&text=No+Poster"
-
-    except requests.exceptions.RequestException as e:
-
-        print("Connection Error:", e)
-
-        return "https://dummyimage.com/300x450/cccccc/000000&text=No+Poster"
-
-
-# ---------------- LOAD MOVIE DATA ---------------- #
-
-movies_dict = pickle.load(open('movie_dict.pkl', 'rb'))
-
-movies = pd.DataFrame(movies_dict)
-
-
-
-# ---------------- CREATE SIMILARITY MATRIX ---------------- #
-
-cv = CountVectorizer(max_features=5000, stop_words='english')
-
-vectors = cv.fit_transform(movies['tags']).toarray()
-
-similarity = cosine_similarity(vectors)
-
-
-# ---------------- RECOMMENDATION FUNCTION ---------------- #
-
-def recommend(movie):
-
-    movie_index = movies[movies["title"] == movie].index[0]
-
-    distances = similarity[movie_index]
-
-    movies_list = sorted(
-        list(enumerate(distances)),
-        reverse=True,
-        key=lambda x: x[1]
-    )[1:6]
-
-    recommended_movies = []
-
-    recommended_movies_posters = []
-
-    for i in movies_list:
-
-        movie_id = movies.iloc[i[0]].id
-
-        recommended_movies.append(
-            movies.iloc[i[0]].title
-        )
-
-        recommended_movies_posters.append(
-            fetch_poster(movie_id)
-        )
-
-    return recommended_movies, recommended_movies_posters
-
-
-# ---------------- STREAMLIT UI ---------------- #
+# ============================================================
+# PAGE CONFIG
+# ============================================================
 
 st.set_page_config(
     page_title="Movie Recommender",
+    page_icon="🎬",
     layout="wide"
 )
 
-st.markdown("""
+
+# ============================================================
+# CUSTOM CSS
+# ============================================================
+
+st.markdown(
+    """
     <style>
 
-    .main {
-        max-width: 1000px;
-        padding-top: 2rem;
+    .stApp {
+        background: linear-gradient(
+            135deg,
+            #0f172a 0%,
+            #111827 50%,
+            #1e1b4b 100%
+        );
     }
 
-    .stButton>button {
-        width: 100%;
-        border-radius: 10px;
-        height: 3em;
+    .block-container {
+        max-width: 1200px;
+        padding-top: 3rem;
+        padding-bottom: 4rem;
+    }
+
+    .movie-header {
+        text-align: center;
+        margin-bottom: 35px;
+    }
+
+    .movie-header h1 {
+        font-size: 48px;
+        font-weight: 800;
+        color: white;
+        margin-bottom: 10px;
+    }
+
+    .movie-header p {
         font-size: 18px;
-        font-weight: bold;
+        color: #cbd5e1;
+    }
+
+    .selection-title {
+        color: white;
+        font-size: 20px;
+        font-weight: 700;
+        text-align: center;
+        margin-bottom: 10px;
+    }
+
+    .stButton > button {
+        width: 100%;
+        height: 50px;
+        border-radius: 12px;
+        border: none;
+        font-size: 17px;
+        font-weight: 700;
+
+        background: linear-gradient(
+            90deg,
+            #7c3aed,
+            #db2777
+        );
+
+        color: white;
+    }
+
+    .stButton > button:hover {
+        transform: scale(1.02);
+        color: white;
+    }
+
+    .recommendation-heading {
+        color: white;
+        font-size: 30px;
+        font-weight: 750;
+        margin-top: 45px;
+        margin-bottom: 25px;
+    }
+
+    .movie-title {
+        color: white;
+        text-align: center;
+        font-size: 16px;
+        font-weight: 600;
+        margin-top: 12px;
+        line-height: 1.3;
     }
 
     </style>
-""", unsafe_allow_html=True)
+    """,
+    unsafe_allow_html=True
+)
 
 
-st.markdown("""
-<h1 style='
-text-align:center;
-font-size:55px;
-font-family:sans-serif;
-font-weight:700;
-letter-spacing:2px;
-'>
-🍿 Movie Recommender System
-</h1>
-""", unsafe_allow_html=True)
+# ============================================================
+# TITLE
+# ============================================================
 
-st.write("")
+st.markdown(
+    """
+    <div class="movie-header">
+        <h1>🎬 Movie Recommendation System</h1>
+        <p>
+            Discover movies you'll love based on your
+            favorite films.
+        </p>
+    </div>
+    """,
+    unsafe_allow_html=True
+)
 
 
-left, center, right = st.columns([1, 2, 1])
+# ============================================================
+# MOVIE INPUT
+# ============================================================
+
+left, center, right = st.columns(
+    [1, 2, 1]
+)
 
 with center:
 
-    selected_movie_name = st.selectbox(
-        "🎥 Select a movie",
-        movies["title"].values
+    st.markdown(
+        """
+        <div class="selection-title">
+            🎥 Choose a movie
+        </div>
+        """,
+        unsafe_allow_html=True
     )
 
-    recommend_button = st.button("Recommend")
+    user_query = st.text_input(
+        "Ask about a movie",
+        placeholder=(
+            "Movies similar to Interstellar..."
+        ),
+        label_visibility="collapsed"
+    )
+
+    st.write("")
+
+    recommend_button = st.button(
+        "🍿 Recommend Movies"
+    )
 
 
-st.write("")
-
+# ============================================================
+# RECOMMENDATIONS
+# ============================================================
 
 if recommend_button:
 
-    names, posters = recommend(selected_movie_name)
+    if not user_query.strip():
 
-    st.write("## Recommended Movies")
+        st.warning(
+            "Please enter a movie request."
+        )
 
-    col1, col2, col3, col4, col5 = st.columns(5)
+    else:
 
-    with col1:
-        st.image(posters[0], width=200)
+        with st.spinner(
+            "🎬 Finding movies..."
+        ):
+
+            try:
+
+                result = graph.invoke({
+
+                    "messages": [
+                        HumanMessage(
+                            content=user_query
+                        )
+                    ],
+
+                    "movie_name": "",
+
+                    "movie_exists": False,
+
+                    "recommendations": [],
+
+                    "search_results": [],
+
+                    "movie_details": []
+                })
+
+            except Exception as e:
+
+                st.error(
+                    f"Something went wrong: {e}"
+                )
+
+                st.stop()
+
+        details = result.get(
+            "movie_details",
+            []
+        )
+
+        st.write("")
+
         st.markdown(
-            f"<h5 style='text-align:center;'>{names[0]}</h5>",
+            """
+            <div class="recommendation-heading">
+                🎯 Recommendations
+            </div>
+            """,
             unsafe_allow_html=True
         )
 
-    with col2:
-        st.image(posters[1], width=200)
-        st.markdown(
-            f"<h5 style='text-align:center;'>{names[1]}</h5>",
-            unsafe_allow_html=True
-        )
+        # ====================================================
+        # NO RESULTS
+        # ====================================================
 
-    with col3:
-        st.image(posters[2], width=200)
-        st.markdown(
-            f"<h5 style='text-align:center;'>{names[2]}</h5>",
-            unsafe_allow_html=True
-        )
+        if not details:
 
-    with col4:
-        st.image(posters[3], width=200)
-        st.markdown(
-            f"<h5 style='text-align:center;'>{names[3]}</h5>",
-            unsafe_allow_html=True
-        )
+            st.warning(
+                "Sorry, I couldn't find "
+                "valid movie recommendations."
+            )
 
-    with col5:
-        st.image(posters[4], width=200)
-        st.markdown(
-            f"<h5 style='text-align:center;'>{names[4]}</h5>",
-            unsafe_allow_html=True
-        )
+        else:
 
+            # =================================================
+            # ONLY DISPLAY VALID MOVIES
+            # =================================================
+
+            valid_movies = []
+
+            for movie in details:
+
+                title = movie.get(
+                    "title"
+                )
+
+                poster_path = movie.get(
+                    "poster_path"
+                )
+
+                if title and poster_path:
+
+                    valid_movies.append(movie)
+
+            # Limit UI to 5
+            valid_movies = valid_movies[:5]
+
+            if not valid_movies:
+
+                st.warning(
+                    "No movies with posters "
+                    "were found."
+                )
+
+            else:
+
+                columns = st.columns(
+                    len(valid_movies)
+                )
+
+                for col, movie in zip(
+                    columns,
+                    valid_movies
+                ):
+
+                    with col:
+
+                        # -------------------------------------
+                        # POSTER
+                        # -------------------------------------
+
+                        poster_url = (
+                            "https://image.tmdb.org/t/p/w500"
+                            + movie["poster_path"]
+                        )
+
+                        st.image(
+                            poster_url,
+                            width="stretch"
+                        )
+
+                        # -------------------------------------
+                        # TITLE
+                        # -------------------------------------
+
+                        safe_title = html.escape(
+                            str(
+                                movie.get(
+                                    "title",
+                                    "Unknown"
+                                )
+                            )
+                        )
+
+                        st.markdown(
+                            f"""
+                            <div class="movie-title">
+                                {safe_title}
+                            </div>
+                            """,
+                            unsafe_allow_html=True
+                        )
+
+                        # -------------------------------------
+                        # RATING
+                        # -------------------------------------
+
+                        rating = movie.get(
+                            "rating"
+                        )
+
+                        if rating is not None:
+
+                            st.write(
+                                f"⭐ Rating: {rating}"
+                            )
+
+                        else:
+
+                            st.write(
+                                "⭐ Rating: "
+                                "Not available"
+                            )
+
+                        # -------------------------------------
+                        # RUNTIME
+                        # -------------------------------------
+
+                        runtime = movie.get(
+                            "runtime"
+                        )
+
+                        if runtime is not None:
+
+                            st.write(
+                                f"⏱ Runtime: "
+                                f"{runtime} min"
+                            )
+
+                        else:
+
+                            st.write(
+                                "⏱ Runtime: "
+                                "Not available"
+                            )
